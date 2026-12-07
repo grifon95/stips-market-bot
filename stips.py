@@ -517,14 +517,20 @@ def pronadji_izvestaje():
             )
         )
 
+        # Godina mora imati tačno četiri cifre.
+        # Neispravan zapis 20626 neće biti prihvaćen.
         rezultat = re.search(
             r"#(\d+)\s*\("
             r"(\d{2})\.(\d{2})"
-            r"-(\d{2})\.(\d{2})\.(\d{4})",
+            r"-(\d{2})\.(\d{2})\.(\d{4})(?=[.)\s]|$)",
             naslov
         )
 
         if not rezultat:
+            print(
+                "Preskačem izveštaj sa neispravnim datumom:",
+                naslov
+            )
             continue
 
         broj_izvestaja = int(
@@ -589,6 +595,14 @@ def pronadji_izvestaje():
         ),
         reverse=True
     )
+
+    print("\nPRONAĐENI ISPRAVNI IZVEŠTAJI:")
+
+    for izvestaj in izvestaji:
+        print(
+            f"#{izvestaj['broj']} - "
+            f"{izvestaj['period']}"
+        )
 
     return izvestaji
 
