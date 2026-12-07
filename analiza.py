@@ -21,7 +21,6 @@ HEADERS = {
     )
 }
 
-
 PROIZVODI = {
     "🌾 Pšenica": {
         "kolona": "psenica",
@@ -56,12 +55,7 @@ PROIZVODI = {
 def normalizuj_tekst(tekst):
 
     tekst = tekst.replace("\xa0", " ")
-
-    tekst = re.sub(
-        r"\s+",
-        " ",
-        tekst
-    )
+    tekst = re.sub(r"\s+", " ", tekst)
 
     return tekst.strip()
 
@@ -69,9 +63,22 @@ def normalizuj_tekst(tekst):
 def broj_procenta(vrednost):
 
     return float(
-        vrednost
-        .replace(",", ".")
+        vrednost.replace(",", ".")
     )
+
+
+def podeli_na_recenice(tekst):
+
+    tekst = normalizuj_tekst(tekst)
+
+    return [
+        deo.strip()
+        for deo in re.split(
+            r"(?<=[.!?])\s+",
+            tekst
+        )
+        if deo.strip()
+    ]
 
 
 # ==========================================================
@@ -95,10 +102,7 @@ def pronadji_najnoviji_izvestaj():
 
     kandidati = []
 
-    for a in soup.find_all(
-        "a",
-        href=True
-    ):
+    for a in soup.find_all("a", href=True):
 
         href = urljoin(
             BASE_URL,
@@ -106,8 +110,7 @@ def pronadji_najnoviji_izvestaj():
         )
 
         rezultat = re.search(
-            r"/nedeljni-izvestaj/"
-            r"(\d+)-",
+            r"/nedeljni-izvestaj/(\d+)-",
             href
         )
 
@@ -119,10 +122,7 @@ def pronadji_najnoviji_izvestaj():
         )
 
         kandidati.append(
-            (
-                broj_izvestaja,
-                href
-            )
+            (broj_izvestaja, href)
         )
 
     if not kandidati:
@@ -137,48 +137,62 @@ def pronadji_najnoviji_izvestaj():
         reverse=True
     )
 
-    broj_izvestaja, link = (
-        kandidati[0]
-    )
+    broj_izvestaja, link = kandidati[0]
 
-    return (
-        broj_izvestaja,
-        link
-    )
+    return broj_izvestaja, link
 
 
 # ==========================================================
-# PRONAĐI PASUS ZA ROBU
+# PREPOZNAVANJE KULTURE U REČENICI
 # ==========================================================
 
-def pronadji_pasuse_robe(
-    soup,
-    kljucevi
-):
+def prepoznaj_proizvod(recenica):
 
-    pasusi = []
+    mali = recenica.lower()
+
+    pogodjeni = []
+
+    for ime, podaci in PROIZVODI.items():
+
+        if any(
+            kljuc in mali
+            for kljuc in podaci["kljucevi"]
+        ):
+
+            pogodjeni.append(
+                podaci["kolona"]
+            )
+
+    # Rečenica mora jasno da pripada samo jednoj kulturi.
+
+    if len(pogodjeni) == 1:
+        return pogodjeni[0]
+
+    return None
+
+
+# ==========================================================
+# IZVLAČENJE REČENICA IZ IZVEŠTAJA
+# ==========================================================
+
+def izvuci_recenice(soup):
+
+    recenice = []
 
     for p in soup.find_all("p"):
 
         tekst = normalizuj_tekst(
-            p.get_text(
-                " ",
-                strip=True
-            )
+            p.get_text(" ", strip=True)
         )
 
-        mali = tekst.lower()
+        if not tekst:
+            continue
 
-        if any(
-            kljuc in mali
-            for kljuc in kljucevi
-        ):
+        recenice.extend(
+            podeli_na_recenice(tekst)
+        )
 
-            pasusi.append(
-                tekst
-            )
-
-    return pasusi
+    return recenice
 
 
 # ==========================================================
@@ -188,139 +202,87 @@ def pronadji_pasuse_robe(
 def procenat_iz_teksta(tekst):
 
     """
-    Procenat prihvatamo samo ako je vezan za:
-        rast
-        porast
-        povećanje
-        više
-        pad
-        smanjenje
-        manje
+    Čita samo procenat koji je povezan sa promenom cene.
 
-    Procenat proteina, vlage i slično ne uzimamo
-    kao promenu cene.
+    Prepoznaje:
+    - rast od 0,90%
+    - povećanje od 1,11%
+    - cena viša je za 1,90%
+    - pad od 2,00%
+    - cena niža je za 2,00%
     """
 
     tekst = normalizuj_tekst(
         tekst
-    )
-
-    # ==================================================
-    # RAST
-    # ==================================================
-
-    obrasci_rast = [
-
-        (
-            r"(?:rast|porast|povećanje|povecanje)"
-            r"[^.!?%]{0,160}?"
-            r"(?:od|za)?\s*"
-            r"\(?\+?"
-            r"(\d+(?:[.,]\d+)?)"
-            r"\s*%"
-        ),
-
-        (
-            r"\+"
-            r"(\d+(?:[.,]\d+)?)"
-            r"\s*%"
-        ),
-    ]
-
-    for obrazac in obrasci_rast:
-
-        rezultat = re.search(
-            obrazac,
-            tekst,
-            flags=re.IGNORECASE
-        )
-
-        if rezultat:
-
-            vrednost = broj_procenta(
-                rezultat.group(1)
-            )
-
-            return abs(vrednost)
-
-    # ==================================================
-    # PAD
-    # ==================================================
-
-    obrasci_pad = [
-
-        (
-            r"(?:pad|smanjenje)"
-            r"[^.!?%]{0,160}?"
-            r"(?:od|za)?\s*"
-            r"\(?-?"
-            r"(\d+(?:[.,]\d+)?)"
-            r"\s*%"
-        ),
-
-        (
-            r"-"
-            r"(\d+(?:[.,]\d+)?)"
-            r"\s*%"
-        ),
-    ]
-
-    for obrazac in obrasci_pad:
-
-        rezultat = re.search(
-            obrazac,
-            tekst,
-            flags=re.IGNORECASE
-        )
-
-        if rezultat:
-
-            vrednost = broj_procenta(
-                rezultat.group(1)
-            )
-
-            return -abs(vrednost)
-
-    # ==================================================
-    # "ZA X% VIŠE"
-    # ==================================================
+    ).lower()
 
     rezultat = re.search(
-        r"(?:za\s*)?"
-        r"(\d+(?:[.,]\d+)?)"
-        r"\s*%\s*"
-        r"(?:više|vise)",
-        tekst,
-        flags=re.IGNORECASE
+        r"(\d+(?:[.,]\d+)?)\s*%",
+        tekst
     )
 
-    if rezultat:
+    if not rezultat:
+        return None
 
-        vrednost = broj_procenta(
-            rezultat.group(1)
-        )
+    vrednost = broj_procenta(
+        rezultat.group(1)
+    )
 
+    if vrednost >= 15:
+        return None
+
+    # Pozitivna promena
+
+    pozitivne_reci = [
+        "rast",
+        "porast",
+        "povećanje",
+        "povecanje",
+        "viša",
+        "vise",
+        "viši",
+        "visi",
+        "višu",
+        "visu",
+        "povećana",
+        "povecana",
+        "povećan",
+        "povecan",
+    ]
+
+    # Negativna promena
+
+    negativne_reci = [
+        "pad",
+        "smanjenje",
+        "niža",
+        "niza",
+        "niži",
+        "nizi",
+        "nižu",
+        "nizu",
+        "manje",
+        "smanjena",
+        "smanjen",
+    ]
+
+    ima_rast = any(
+        rec in tekst
+        for rec in pozitivne_reci
+    )
+
+    ima_pad = any(
+        rec in tekst
+        for rec in negativne_reci
+    )
+
+    # Ako nema jasnog pokazatelja promene,
+    # ne prihvatamo procenat.
+
+    if ima_rast and not ima_pad:
         return abs(vrednost)
 
-    # ==================================================
-    # "ZA X% MANJE"
-    # ==================================================
-
-    rezultat = re.search(
-        r"(?:za\s*)?"
-        r"(\d+(?:[.,]\d+)?)"
-        r"\s*%\s*"
-        r"manje",
-        tekst,
-        flags=re.IGNORECASE
-    )
-
-    if rezultat:
-
-        vrednost = broj_procenta(
-            rezultat.group(1)
-        )
-
+    if ima_pad and not ima_rast:
         return -abs(vrednost)
 
     return None
@@ -357,9 +319,11 @@ def uzmi_zvanicne_promene():
             "html.parser"
         )
 
-        print(
-            "\nZVANIČNI PROCENTI:"
+        recenice = izvuci_recenice(
+            soup
         )
+
+        print("\nZVANIČNI PROCENTI:")
 
         print(
             "Izveštaj:",
@@ -371,59 +335,80 @@ def uzmi_zvanicne_promene():
             link
         )
 
-        for ime, podaci in (
-            PROIZVODI.items()
-        ):
+        # Svaka rečenica se obrađuje zasebno.
+        # Ne koristimo ceo pasus za određivanje kulture.
+
+        for ime, podaci in PROIZVODI.items():
 
             kolona = podaci["kolona"]
 
-            pasusi = pronadji_pasuse_robe(
-                soup,
-                podaci["kljucevi"]
-            )
+            pronadjeni_procenti = []
 
-            pronadjen = None
+            for recenica in recenice:
 
-            for pasus in pasusi:
-
-                procenat = procenat_iz_teksta(
-                    pasus
+                pripada = prepoznaj_proizvod(
+                    recenica
                 )
 
-                if procenat is not None:
+                if pripada != kolona:
+                    continue
 
-                    if abs(procenat) >= 15:
+                procenat = procenat_iz_teksta(
+                    recenica
+                )
 
-                        print(
-                            f"{ime}: "
-                            "sumnjiv zvanični procenat "
-                            f"{procenat:+.2f}% — "
-                            "ne koristim ga."
-                        )
+                if procenat is None:
+                    continue
 
-                        continue
+                pronadjeni_procenti.append(
+                    (procenat, recenica)
+                )
 
-                    pronadjen = procenat
+            # U slučaju više različitih procenata
+            # ne nagađamo koji je ispravan.
 
-                    break
-
-            promene[kolona] = (
-                pronadjen
+            jedinstveni = set(
+                round(item[0], 4)
+                for item in pronadjeni_procenti
             )
 
-            if pronadjen is None:
+            if len(jedinstveni) == 1:
+
+                pronadjen = pronadjeni_procenti[0][0]
+
+                promene[kolona] = pronadjen
 
                 print(
-                    f"{ime}: "
-                    "zvanična promena nije pronađena "
-                    "→ koristiće se CSV."
+                    f"{ime}: {pronadjen:+.2f}%"
+                )
+
+                print(
+                    "Iz rečenice:",
+                    pronadjeni_procenti[0][1]
+                )
+
+            elif len(jedinstveni) > 1:
+
+                print(
+                    f"{ime}: pronađeno je više "
+                    "različitih procenata."
+                )
+
+                for procenat, recenica in pronadjeni_procenti:
+
+                    print(
+                        f"  {procenat:+.2f}% | {recenica}"
+                    )
+
+                print(
+                    "Koristiće se CSV kao rezerva."
                 )
 
             else:
 
                 print(
-                    f"{ime}: "
-                    f"{pronadjen:+.2f}%"
+                    f"{ime}: zvanična promena "
+                    "nije pronađena → koristiće se CSV."
                 )
 
     except Exception as greska:
@@ -453,21 +438,11 @@ def napravi_analizu():
 
     fajl = "istorija_cena.csv"
 
-    df = pd.read_csv(
-        fajl
-    )
+    df = pd.read_csv(fajl)
 
-    print(
-        "\n================"
-    )
-
-    print(
-        " STIPS ANALIZA "
-    )
-
-    print(
-        "================"
-    )
+    print("\n================")
+    print(" STIPS ANALIZA ")
+    print("================")
 
     if len(df) < 2:
 
@@ -477,7 +452,6 @@ def napravi_analizu():
         )
 
     poslednja = df.iloc[-1]
-
     prethodna = df.iloc[-2]
 
     # ==================================================
@@ -485,74 +459,42 @@ def napravi_analizu():
     # ==================================================
 
     opsezi = {
-        "psenica": (
-            10,
-            40
-        ),
-
-        "kukuruz": (
-            10,
-            40
-        ),
-
-        "soja": (
-            30,
-            100
-        )
+        "psenica": (10, 40),
+        "kukuruz": (10, 40),
+        "soja": (30, 100),
     }
 
     proizvodi = {
-        "🌾 Pšenica":
-            "psenica",
-
-        "🌽 Kukuruz":
-            "kukuruz",
-
-        "🫘 Soja":
-            "soja"
+        "🌾 Pšenica": "psenica",
+        "🌽 Kukuruz": "kukuruz",
+        "🫘 Soja": "soja",
     }
 
     # ==================================================
     # PROVERA CENA
     # ==================================================
 
-    for ime, kolona in (
-        proizvodi.items()
-    ):
+    for ime, kolona in proizvodi.items():
 
-        nova = poslednja[
-            kolona
-        ]
+        nova = poslednja[kolona]
 
         if pd.isna(nova):
 
             raise RuntimeError(
-                f"{ime}: "
-                "nova cena nije pronađena."
+                f"{ime}: nova cena nije pronađena."
             )
 
-        nova = float(
-            nova
-        )
+        nova = float(nova)
 
-        minimum, maksimum = (
-            opsezi[kolona]
-        )
+        minimum, maksimum = opsezi[kolona]
 
-        if (
-            nova < minimum
-            or nova > maksimum
-        ):
+        if nova < minimum or nova > maksimum:
 
             raise RuntimeError(
-                f"{ime}: "
-                f"sumnjiva cena "
+                f"{ime}: sumnjiva cena "
                 f"{nova:.2f} din/kg. "
-                f"Dozvoljeni sigurnosni "
-                f"opseg je "
-                f"{minimum}-{maksimum} "
-                f"din/kg. "
-                f"Moguća parser greška."
+                f"Dozvoljeni opseg: "
+                f"{minimum}-{maksimum} din/kg."
             )
 
     # ==================================================
@@ -563,46 +505,27 @@ def napravi_analizu():
         uzmi_zvanicne_promene()
     )
 
-    poruka = (
-        "📊 STIPS MARKET ANALIZA\n\n"
-    )
+    poruka = "📊 STIPS MARKET ANALIZA\n\n"
 
     # ==================================================
     # ANALIZA
     # ==================================================
 
-    for ime, kolona in (
-        proizvodi.items()
-    ):
+    for ime, kolona in proizvodi.items():
 
-        stara = prethodna[
-            kolona
-        ]
+        stara = prethodna[kolona]
+        nova = poslednja[kolona]
 
-        nova = poslednja[
-            kolona
-        ]
-
-        if (
-            pd.isna(stara)
-            or pd.isna(nova)
-        ):
-
+        if pd.isna(stara) or pd.isna(nova):
             continue
 
-        stara = float(
-            stara
-        )
-
-        nova = float(
-            nova
-        )
+        stara = float(stara)
+        nova = float(nova)
 
         if stara <= 0:
 
             raise RuntimeError(
-                f"{ime}: "
-                "prethodna cena nije validna."
+                f"{ime}: prethodna cena nije validna."
             )
 
         # ==================================================
@@ -610,10 +533,7 @@ def napravi_analizu():
         # ==================================================
 
         csv_promena = (
-            (
-                nova - stara
-            )
-            / stara
+            (nova - stara) / stara
         ) * 100
 
         # ==================================================
@@ -623,50 +543,35 @@ def napravi_analizu():
         if abs(csv_promena) >= 15:
 
             raise RuntimeError(
-                f"{ime}: "
-                "detektovana sumnjiva "
-                f"promena od "
-                f"{csv_promena:.2f}% "
-                f"({stara:.2f} -> "
-                f"{nova:.2f} din/kg). "
-                "Moguća parser greška. "
-                "Automatski izveštaj "
-                "nije poslat."
+                f"{ime}: detektovana sumnjiva "
+                f"promena od {csv_promena:.2f}% "
+                f"({stara:.2f} -> {nova:.2f} din/kg). "
+                "Moguća parser greška."
             )
 
         # ==================================================
         # KOJI PROCENAT PRIKAZUJEMO?
         # ==================================================
 
-        zvanicna = (
-            zvanicne_promene.get(
-                kolona
-            )
+        zvanicna = zvanicne_promene.get(
+            kolona
         )
 
         if zvanicna is not None:
 
             promena = zvanicna
-
-            izvor_promene = (
-                "zvanični izveštaj"
-            )
+            izvor_promene = "zvanični izveštaj"
 
         else:
 
             promena = csv_promena
-
-            izvor_promene = (
-                "CSV obračun"
-            )
+            izvor_promene = "CSV obračun"
 
         # ==================================================
         # DEBUG
         # ==================================================
 
-        print(
-            f"\n{ime}"
-        )
+        print(f"\n{ime}")
 
         print(
             "Cena:",
@@ -717,9 +622,7 @@ def napravi_analizu():
 
         else:
 
-            signal = (
-                "🟡 STABILNO"
-            )
+            signal = "🟡 STABILNO"
 
         poruka += f"""
 {ime}
@@ -733,8 +636,7 @@ Signal:
 """
 
     print(
-        "\n✅ Sigurnosna provera "
-        "cena prošla."
+        "\n✅ Sigurnosna provera cena prošla."
     )
 
     return poruka
