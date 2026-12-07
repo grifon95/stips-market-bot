@@ -1,9 +1,10 @@
+
 import re
 from datetime import datetime
 from urllib.parse import urljoin
 
-import requests
 from bs4 import BeautifulSoup
+from network import get
 
 
 BASE_URL = "https://nscomex.com"
@@ -57,8 +58,6 @@ ROBE = {
 }
 
 
-# Reči koje ukazuju na REALIZOVANO trgovanje.
-# Ovde se NE traži cela rečenica.
 REALIZACIJA = (
     "trgovan",
     "trgovalo",
@@ -77,9 +76,6 @@ REALIZACIJA = (
     "berzanski ugovor",
 )
 
-
-# Posebno jaki pokazatelji da je u pitanju
-# reprezentativna / nedeljna cena.
 PONDER = (
     "ponder",
 )
@@ -91,9 +87,6 @@ PROSEK = (
     "prosecni",
 )
 
-
-# Reči koje ukazuju da cena predstavlja samo
-# ponudu ili tražnju, a NE realizovanu trgovinu.
 PONUDA_TRAZNJA = (
     "tražnj",
     "traznj",
@@ -106,7 +99,6 @@ PONUDA_TRAZNJA = (
     "prodavci traž",
     "prodavci traz",
 )
-
 
 NEMA_TRGOVANJA = (
     "trgovanje je izostalo",
@@ -126,12 +118,6 @@ NEMA_TRGOVANJA = (
 )
 
 
-# Ključna stvar:
-# tražimo BROJ DIREKTNO ISPRED:
-#
-#     din/kg bez PDV
-#
-# Tako nećemo uzeti cenu SA PDV-om.
 CENA_BEZ_PDV_RE = re.compile(
     r"(?<!\d)"
     r"(\d{1,3}(?:[.,]\d{1,2})?)"
@@ -152,12 +138,6 @@ def normalizuj_tekst(tekst):
 
 
 def broj(vrednost):
-    """
-    Podržava:
-        19,40
-        19.40
-    """
-
     vrednost = vrednost.strip()
 
     if "," in vrednost:
@@ -178,13 +158,6 @@ def sadrzi_neki(tekst, izrazi):
 
 
 def podeli_na_recenice(tekst):
-    """
-    Delimo paragraf na manje delove.
-
-    Decimalni brojevi na sajtu koriste zarez,
-    pa tačka normalno može da služi kao kraj rečenice.
-    """
-
     tekst = normalizuj_tekst(tekst)
 
     return [
@@ -199,19 +172,6 @@ def podeli_na_recenice(tekst):
 # ==========================================================
 
 def broj_je_deo_raspona(recenica, match):
-    """
-    Primer:
-
-        od 19,20 do 19,30 din/kg
-
-    Regex za cenu bi video 19,30 jer je direktno uz din/kg.
-
-    Ali to NIJE ponder / prosečna cena.
-
-    Zato proveravamo da li neposredno pre pronađenog broja
-    postoji drugi broj + "do", "-", "–" ili "—".
-    """
-
     pre_broja = recenica[:match.start()]
 
     obrazac = (
@@ -233,19 +193,6 @@ def broj_je_deo_raspona(recenica, match):
 # ==========================================================
 
 def oceni_kandidata(recenica, match):
-    """
-    Ne zavisimo od jedne konkretne formulacije.
-
-    Red prioriteta:
-
-        PONDER
-        PROSEČNA
-        REALIZOVANA / TRGOVANA
-        ostala pojedinačna cena
-
-    Ponude i tražnje se odbacuju ako nema dokaza
-    da je ugovor ZAISTA realizovan.
-    """
 
     mali = recenica.lower()
 
@@ -253,16 +200,11 @@ def oceni_kandidata(recenica, match):
         match.group(1)
     )
 
-    # ------------------------------------------
-    # 1. Cenovni raspon NE uzimamo kao cenu
-    # ------------------------------------------
-
     if broj_je_deo_raspona(
         recenica,
         match
     ):
         return None
-
 
     ima_realizaciju = sadrzi_neki(
         recenica,
@@ -279,21 +221,11 @@ def oceni_kandidata(recenica, match):
         NEMA_TRGOVANJA
     )
 
-
-    # ------------------------------------------
-    # 2. Samo ponuda/tražnja = NE
-    # ------------------------------------------
-
     if (
         ima_ponudu_traznju
         and not ima_realizaciju
     ):
         return None
-
-
-    # ------------------------------------------
-    # 3. Rečenica kaže da nije trgovano
-    # ------------------------------------------
 
     if (
         nema_trgovanja
@@ -301,14 +233,8 @@ def oceni_kandidata(recenica, match):
     ):
         return None
 
-
-    # ------------------------------------------
-    # 4. Ocena kandidata
-    # ------------------------------------------
-
     score = 20
     razlog = "pojedinačna cena"
-
 
     if sadrzi_neki(
         recenica,
@@ -331,7 +257,6 @@ def oceni_kandidata(recenica, match):
     elif "cena" in mali:
         score = 50
         razlog = "cena bez PDV-a"
-
 
     return {
         "cena": vrednost,
@@ -378,7 +303,6 @@ def izvuci_kandidate(izvestaj, roba):
         ):
             pronadjeno_nema_trgovanja = True
 
-
         for recenica in podeli_na_recenice(
             pasus
         ):
@@ -413,7 +337,6 @@ def izvuci_kandidate(izvestaj, roba):
                     kandidat
                 )
 
-
     return {
         "kandidati": kandidati,
         "roba_pomenuta": pronadjen_pas,
@@ -441,13 +364,10 @@ def cena_robe_iz_izvestaja(
     if not kandidati:
         return None, analiza
 
-
-    # Najjači kandidat prvi.
     kandidati.sort(
         key=lambda x: x["score"],
         reverse=True
     )
-
 
     najbolji_score = kandidati[0]["score"]
 
@@ -457,16 +377,12 @@ def cena_robe_iz_izvestaja(
         if kandidat["score"] == najbolji_score
     ]
 
-
-    # Ako dva kandidata iste važnosti imaju
-    # istu cenu, nema problema.
     jedinstvene_cene = sorted(
         set(
             kandidat["cena"]
             for kandidat in najbolji
         )
     )
-
 
     if len(jedinstvene_cene) == 1:
 
@@ -476,13 +392,6 @@ def cena_robe_iz_izvestaja(
             **analiza,
             "izbor": izbor,
         }
-
-
-    # ------------------------------------------------------
-    # VIŠE RAZLIČITIH PODJEDNAKO JAKIH CENA
-    #
-    # NE POGAĐAMO.
-    # ------------------------------------------------------
 
     detalji = "\n".join(
         f"- {k['cena']}: {k['recenica']}"
@@ -507,7 +416,6 @@ def pronadji_izvestaje():
     linkovi = []
     vidjeni = set()
 
-
     for stranica in range(1, 5):
 
         if stranica == 1:
@@ -518,8 +426,11 @@ def pronadji_izvestaje():
                 f"page/{stranica}/"
             )
 
+        print(
+            f"Preuzimam arhivsku stranicu {stranica}: {url}"
+        )
 
-        response = requests.get(
+        response = get(
             url,
             headers=HEADERS,
             timeout=30
@@ -527,12 +438,10 @@ def pronadji_izvestaje():
 
         response.raise_for_status()
 
-
         soup = BeautifulSoup(
             response.text,
             "html.parser"
         )
-
 
         for element in soup.find_all(
             "a",
@@ -544,17 +453,14 @@ def pronadji_izvestaje():
                 element["href"]
             )
 
-
             if not re.search(
                 r"/nedeljni-izvestaj/\d+-",
                 href
             ):
                 continue
 
-
             if href in vidjeni:
                 continue
-
 
             vidjeni.add(href)
 
@@ -562,22 +468,24 @@ def pronadji_izvestaje():
                 href
             )
 
-
     if not linkovi:
 
         raise RuntimeError(
             "Nisu pronađeni izveštaji Produktne berze."
         )
 
-
     izvestaji = []
-
 
     for link in linkovi:
 
+        print(
+            "Preuzimam izveštaj:",
+            link
+        )
+
         try:
 
-            response = requests.get(
+            response = get(
                 link,
                 headers=HEADERS,
                 timeout=30
@@ -585,28 +493,22 @@ def pronadji_izvestaje():
 
             response.raise_for_status()
 
-        except requests.RequestException as greska:
+        except Exception as greska:
 
-            print(
-                "Preskačem izveštaj:",
-                link,
-                greska
-            )
-
-            continue
-
+            raise RuntimeError(
+                f"Nije moguće preuzeti izveštaj: {link}. "
+                f"Greška nakon ponovljenih pokušaja: {greska}"
+            ) from greska
 
         soup = BeautifulSoup(
             response.text,
             "html.parser"
         )
 
-
         h1 = soup.find("h1")
 
         if not h1:
             continue
-
 
         naslov = normalizuj_tekst(
             h1.get_text(
@@ -615,7 +517,6 @@ def pronadji_izvestaje():
             )
         )
 
-
         rezultat = re.search(
             r"#(\d+)\s*\("
             r"(\d{2})\.(\d{2})"
@@ -623,15 +524,12 @@ def pronadji_izvestaje():
             naslov
         )
 
-
         if not rezultat:
             continue
-
 
         broj_izvestaja = int(
             rezultat.group(1)
         )
-
 
         dan1 = rezultat.group(2)
         mesec1 = rezultat.group(3)
@@ -641,19 +539,16 @@ def pronadji_izvestaje():
 
         godina = rezultat.group(6)
 
-
         period = (
             f"{dan1}.{mesec1}."
             f"-{dan2}.{mesec2}.{godina}."
         )
-
 
         datum = datetime(
             int(godina),
             int(mesec2),
             int(dan2)
         )
-
 
         pasusi = []
 
@@ -671,7 +566,6 @@ def pronadji_izvestaje():
                     tekst
                 )
 
-
         izvestaji.append({
             "broj": broj_izvestaja,
             "period": period,
@@ -681,14 +575,12 @@ def pronadji_izvestaje():
             "pasusi": pasusi,
         })
 
-
     if not izvestaji:
 
         raise RuntimeError(
             "Izveštaji postoje, "
             "ali nisu mogli biti obrađeni."
         )
-
 
     izvestaji.sort(
         key=lambda x: (
@@ -697,7 +589,6 @@ def pronadji_izvestaje():
         ),
         reverse=True
     )
-
 
     return izvestaji
 
@@ -718,10 +609,8 @@ def poslednja_realizovana_cena(
             roba
         )
 
-
         if cena is None:
             continue
-
 
         return (
             cena,
@@ -729,7 +618,6 @@ def poslednja_realizovana_cena(
             izvestaj,
             analiza,
         )
-
 
     return (
         None,
@@ -749,15 +637,12 @@ def uzmi_cene():
 
     najnoviji = izvestaji[0]
 
-
     print("\nNAJNOVIJI IZVEŠTAJ:")
     print(najnoviji["naslov"])
     print(najnoviji["link"])
 
-
     rezultati = {}
     periodi = {}
-
 
     for roba in (
         "psenica",
@@ -767,18 +652,12 @@ def uzmi_cene():
 
         naziv = ROBE[roba]["naziv"]
 
-
-        # ----------------------------------------------
-        # Prvo analiziramo NAJNOVIJI izveštaj
-        # ----------------------------------------------
-
         cena_nova, analiza_nova = (
             cena_robe_iz_izvestaja(
                 najnoviji,
                 roba
             )
         )
-
 
         if cena_nova is not None:
 
@@ -788,17 +667,14 @@ def uzmi_cene():
                 najnoviji["period"]
             )
 
-
             izbor = analiza_nova.get(
                 "izbor"
             )
-
 
             print(
                 f"\n{naziv}: "
                 f"{cena_nova:.2f}"
             )
-
 
             if izbor:
 
@@ -812,23 +688,7 @@ def uzmi_cene():
                     izbor["recenica"]
                 )
 
-
             continue
-
-
-        # ----------------------------------------------
-        # NEMA realizovane cene u najnovijem izveštaju.
-        #
-        # Ako imamo:
-        # - ponude
-        # - tražnju
-        # - cenovne raspone
-        # - eksplicitno "trgovanje izostalo"
-        #
-        # NE UZIMAMO TE BROJEVE.
-        #
-        # Tražimo poslednju STVARNO realizovanu cenu.
-        # ----------------------------------------------
 
         (
             stara_cena,
@@ -840,7 +700,6 @@ def uzmi_cene():
             roba
         )
 
-
         if stara_cena is None:
 
             raise RuntimeError(
@@ -849,15 +708,13 @@ def uzmi_cene():
                 "u dostupnim izveštajima."
             )
 
-
         rezultati[roba] = stara_cena
 
         periodi[roba] = stari_period
 
-
         print(
             f"\n{naziv}: "
-            f"nema pouzdane nove realizovane cene."
+            "nema pouzdane nove realizovane cene."
         )
 
         print(
@@ -875,7 +732,6 @@ def uzmi_cene():
             stari_izvestaj["naslov"]
         )
 
-
     # ==================================================
     # ZAVRŠNA SIGURNOSNA PROVERA
     # ==================================================
@@ -892,7 +748,6 @@ def uzmi_cene():
                 "cena je None."
             )
 
-
         if not (
             minimum
             <= cena
@@ -905,13 +760,11 @@ def uzmi_cene():
                 "Bot je zaustavljen."
             )
 
-
     cene = {
         "psenica": rezultati["psenica"],
         "kukuruz": rezultati["kukuruz"],
         "soja": rezultati["soja"],
     }
-
 
     podaci_izvestaja = {
 
@@ -934,13 +787,11 @@ def uzmi_cene():
             periodi["soja"],
     }
 
-
     print("\n==============================")
     print("KONAČNO IZVUČENO")
     print("==============================")
 
     print(cene)
-
 
     print(
         "\nPERIOD POSLEDNJEG TRGOVANJA:"
@@ -961,12 +812,10 @@ def uzmi_cene():
         periodi["soja"]
     )
 
-
     print(
         "\n✅ Parser završio bez "
         "sigurnosnih grešaka."
     )
-
 
     return (
         cene,
