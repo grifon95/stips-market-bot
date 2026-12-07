@@ -266,49 +266,68 @@ def oceni_kandidata(recenica, match):
 
 
 # ==========================================================
-# ANALIZA PARAGRAFA ZA ROBU
+# PREPOZNAVANJE KULTURE U REČENICI
 # ==========================================================
 
-def paragraf_pripada_robi(pasus, roba):
-    mali = pasus.lower()
+def roba_u_recenici(recenica):
+    """Vraća robu pomenutu u rečenici; None ako nema jedinstvenog konteksta."""
+    mali = recenica.lower()
+    pogodjene = []
 
-    return any(
-        kljuc in mali
-        for kljuc in ROBE[roba]["kljucevi"]
+    for roba, podaci in ROBE.items():
+        if any(kljuc in mali for kljuc in podaci["kljucevi"]):
+            pogodjene.append(roba)
+
+    if len(pogodjene) == 1:
+        return pogodjene[0]
+
+    if len(pogodjene) > 1:
+        return "NEJASNO"
+
+    druge_kulture = (
+        "ječam", "jecam", "stočni ječam", "stocni jecam",
+        "suncokret", "uljana repica", "repica", "sirak",
+        "tritikale", "ovas", "овса", "raž", "raz"
     )
 
+    if any(kljuc in mali for kljuc in druge_kulture):
+        return "NEJASNO"
+
+    return None
+
+
+# ==========================================================
+# IZVLAČENJE KANDIDATA ZA JEDNU ROBU
+# ==========================================================
 
 def izvuci_kandidate(izvestaj, roba):
-
     kandidati = []
-
     pronadjen_pas = False
     pronadjeno_nema_trgovanja = False
     pronadjena_jedinica = False
+    aktivna_roba = None
 
     for pasus in izvestaj["pasusi"]:
+        for recenica in podeli_na_recenice(pasus):
 
-        if not paragraf_pripada_robi(
-            pasus,
-            roba
-        ):
-            continue
+            pomenuta = roba_u_recenici(recenica)
 
-        pronadjen_pas = True
+            if pomenuta == "NEJASNO":
+                aktivna_roba = None
 
-        if sadrzi_neki(
-            pasus,
-            NEMA_TRGOVANJA
-        ):
-            pronadjeno_nema_trgovanja = True
+            elif pomenuta is not None:
+                aktivna_roba = pomenuta
 
-        for recenica in podeli_na_recenice(
-            pasus
-        ):
+                if pomenuta == roba:
+                    pronadjen_pas = True
 
-            for match in CENA_BEZ_PDV_RE.finditer(
-                recenica
-            ):
+            if aktivna_roba != roba:
+                continue
+
+            if sadrzi_neki(recenica, NEMA_TRGOVANJA):
+                pronadjeno_nema_trgovanja = True
+
+            for match in CENA_BEZ_PDV_RE.finditer(recenica):
 
                 pronadjena_jedinica = True
 
@@ -325,16 +344,8 @@ def izvuci_kandidate(izvestaj, roba):
                 minimum = ROBE[roba]["min"]
                 maksimum = ROBE[roba]["max"]
 
-                if not (
-                    minimum
-                    <= cena
-                    <= maksimum
-                ):
-                    continue
-
-                kandidati.append(
-                    kandidat
-                )
+                if minimum <= cena <= maksimum:
+                    kandidati.append(kandidat)
 
     return {
         "kandidati": kandidati,
@@ -360,8 +371,8 @@ def cena_robe_iz_izvestaja(
 
     kandidati = analiza["kandidati"]
 
-    # PRIVREMENA DIJAGNOSTIKA: prikazuje sve pronađene kandidate
     print(f"\nKANDIDATI ZA {ROBE[roba]['naziv']}:")
+
     for kandidat in kandidati:
         print(
             f"Cena: {kandidat['cena']:.2f} | "
@@ -472,13 +483,9 @@ def pronadji_izvestaje():
                 continue
 
             vidjeni.add(href)
-
-            linkovi.append(
-                href
-            )
+            linkovi.append(href)
 
     if not linkovi:
-
         raise RuntimeError(
             "Nisu pronađeni izveštaji Produktne berze."
         )
@@ -526,8 +533,6 @@ def pronadji_izvestaje():
             )
         )
 
-        # Godina mora imati tačno četiri cifre.
-        # Neispravan zapis 20626 neće biti prihvaćen.
         rezultat = re.search(
             r"#(\d+)\s*\("
             r"(\d{2})\.(\d{2})"
@@ -577,9 +582,7 @@ def pronadji_izvestaje():
             )
 
             if tekst:
-                pasusi.append(
-                    tekst
-                )
+                pasusi.append(tekst)
 
         izvestaji.append({
             "broj": broj_izvestaja,
@@ -591,7 +594,6 @@ def pronadji_izvestaje():
         })
 
     if not izvestaji:
-
         raise RuntimeError(
             "Izveštaji postoje, "
             "ali nisu mogli biti obrađeni."
@@ -690,9 +692,7 @@ def uzmi_cene():
                 najnoviji["period"]
             )
 
-            izbor = analiza_nova.get(
-                "izbor"
-            )
+            izbor = analiza_nova.get("izbor")
 
             print(
                 f"\n{naziv}: "
