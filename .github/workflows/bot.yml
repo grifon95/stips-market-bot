@@ -1,54 +1,61 @@
+
 name: STIPS Bot
 
 on:
-
   workflow_dispatch:
 
   schedule:
     - cron: "0 7 * * *"
     - cron: "0 15 * * *"
 
+# Sprečava istovremeno pokretanje više STIPS workflow-a
+concurrency:
+  group: stips-bot-history
+  cancel-in-progress: false
+
+permissions:
+  contents: write
 
 jobs:
-
   run:
-
     runs-on: ubuntu-latest
 
-
     steps:
+      - name: Download code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-    - name: Download code
-      uses: actions/checkout@v4
+      - name: Python setup
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
+      - name: Install packages
+        run: |
+          pip install -r requirements.txt
 
-    - name: Python setup
-      uses: actions/setup-python@v5
-      with:
-        python-version: "3.12"
+      - name: Run bot
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+        run: |
+          python main.py
 
+      - name: Save history
+        run: |
+          git config user.name "stips-bot"
+          git config user.email "stips-bot@github.com"
 
-    - name: Install packages
-      run: |
-        pip install -r requirements.txt
+          git add istorija_cena.csv
 
+          if git diff --cached --quiet; then
+            echo "Nema novih promena u istoriji."
+            exit 0
+          fi
 
-    - name: Run bot
-      env:
-        BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-        CHAT_ID: ${{ secrets.CHAT_ID }}
+          git commit -m "Update price history"
 
-      run: |
-        python main.py
+          git pull --rebase origin main
 
-
-    - name: Save history
-      run: |
-        git config --global user.name "stips-bot"
-        git config --global user.email "stips-bot@github.com"
-
-        git add istorija_cena.csv
-
-        git commit -m "Update price history" || exit 0
-
-        git push
+          git push origin HEAD:main
