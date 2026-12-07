@@ -1,8 +1,10 @@
+
 import re
 import pandas as pd
-import requests
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin
+
+from network import get
 
 
 # ==========================================================
@@ -78,7 +80,7 @@ def broj_procenta(vrednost):
 
 def pronadji_najnoviji_izvestaj():
 
-    response = requests.get(
+    response = get(
         ARHIVA_URL,
         headers=HEADERS,
         timeout=30
@@ -91,9 +93,7 @@ def pronadji_najnoviji_izvestaj():
         "html.parser"
     )
 
-
     kandidati = []
-
 
     for a in soup.find_all(
         "a",
@@ -105,22 +105,18 @@ def pronadji_najnoviji_izvestaj():
             a["href"]
         )
 
-
         rezultat = re.search(
             r"/nedeljni-izvestaj/"
             r"(\d+)-",
             href
         )
 
-
         if not rezultat:
             continue
-
 
         broj_izvestaja = int(
             rezultat.group(1)
         )
-
 
         kandidati.append(
             (
@@ -129,7 +125,6 @@ def pronadji_najnoviji_izvestaj():
             )
         )
 
-
     if not kandidati:
 
         raise RuntimeError(
@@ -137,17 +132,14 @@ def pronadji_najnoviji_izvestaj():
             "najnoviji izveštaj Produktne berze."
         )
 
-
     kandidati.sort(
         key=lambda x: x[0],
         reverse=True
     )
 
-
     broj_izvestaja, link = (
         kandidati[0]
     )
-
 
     return (
         broj_izvestaja,
@@ -166,7 +158,6 @@ def pronadji_pasuse_robe(
 
     pasusi = []
 
-
     for p in soup.find_all("p"):
 
         tekst = normalizuj_tekst(
@@ -176,9 +167,7 @@ def pronadji_pasuse_robe(
             )
         )
 
-
         mali = tekst.lower()
-
 
         if any(
             kljuc in mali
@@ -188,7 +177,6 @@ def pronadji_pasuse_robe(
             pasusi.append(
                 tekst
             )
-
 
     return pasusi
 
@@ -200,14 +188,6 @@ def pronadji_pasuse_robe(
 def procenat_iz_teksta(tekst):
 
     """
-    Ovde NE uzimamo svaki broj uz znak %.
-
-    To je veoma važno jer u izveštaju može da piše:
-
-        pšenica sa min. 16% proteina
-
-    To NIJE promena cene.
-
     Procenat prihvatamo samo ako je vezan za:
         rast
         porast
@@ -216,22 +196,17 @@ def procenat_iz_teksta(tekst):
         pad
         smanjenje
         manje
+
+    Procenat proteina, vlage i slično ne uzimamo
+    kao promenu cene.
     """
 
     tekst = normalizuj_tekst(
         tekst
     )
 
-
     # ==================================================
     # RAST
-    #
-    # Primeri:
-    #
-    # rast od 1,13%
-    # rast cene za 2,51%
-    # porast od 1,20%
-    # povećanje cene za 0,80%
     # ==================================================
 
     obrasci_rast = [
@@ -252,7 +227,6 @@ def procenat_iz_teksta(tekst):
         ),
     ]
 
-
     for obrazac in obrasci_rast:
 
         rezultat = re.search(
@@ -260,7 +234,6 @@ def procenat_iz_teksta(tekst):
             tekst,
             flags=re.IGNORECASE
         )
-
 
         if rezultat:
 
@@ -270,14 +243,8 @@ def procenat_iz_teksta(tekst):
 
             return abs(vrednost)
 
-
     # ==================================================
     # PAD
-    #
-    # Primeri:
-    #
-    # pad od 2,02%
-    # smanjenje za 1,39%
     # ==================================================
 
     obrasci_pad = [
@@ -298,7 +265,6 @@ def procenat_iz_teksta(tekst):
         ),
     ]
 
-
     for obrazac in obrasci_pad:
 
         rezultat = re.search(
@@ -306,7 +272,6 @@ def procenat_iz_teksta(tekst):
             tekst,
             flags=re.IGNORECASE
         )
-
 
         if rezultat:
 
@@ -316,13 +281,8 @@ def procenat_iz_teksta(tekst):
 
             return -abs(vrednost)
 
-
     # ==================================================
     # "ZA X% VIŠE"
-    #
-    # #85 pšenica:
-    #
-    # "što je za 0,42% više u odnosu..."
     # ==================================================
 
     rezultat = re.search(
@@ -334,7 +294,6 @@ def procenat_iz_teksta(tekst):
         flags=re.IGNORECASE
     )
 
-
     if rezultat:
 
         vrednost = broj_procenta(
@@ -342,7 +301,6 @@ def procenat_iz_teksta(tekst):
         )
 
         return abs(vrednost)
-
 
     # ==================================================
     # "ZA X% MANJE"
@@ -357,7 +315,6 @@ def procenat_iz_teksta(tekst):
         flags=re.IGNORECASE
     )
 
-
     if rezultat:
 
         vrednost = broj_procenta(
@@ -365,7 +322,6 @@ def procenat_iz_teksta(tekst):
         )
 
         return -abs(vrednost)
-
 
     return None
 
@@ -382,15 +338,13 @@ def uzmi_zvanicne_promene():
         "soja": None,
     }
 
-
     try:
 
         broj_izvestaja, link = (
             pronadji_najnoviji_izvestaj()
         )
 
-
-        response = requests.get(
+        response = get(
             link,
             headers=HEADERS,
             timeout=30
@@ -398,12 +352,10 @@ def uzmi_zvanicne_promene():
 
         response.raise_for_status()
 
-
         soup = BeautifulSoup(
             response.text,
             "html.parser"
         )
-
 
         print(
             "\nZVANIČNI PROCENTI:"
@@ -419,7 +371,6 @@ def uzmi_zvanicne_promene():
             link
         )
 
-
         for ime, podaci in (
             PROIZVODI.items()
         ):
@@ -431,9 +382,7 @@ def uzmi_zvanicne_promene():
                 podaci["kljucevi"]
             )
 
-
             pronadjen = None
-
 
             for pasus in pasusi:
 
@@ -441,13 +390,7 @@ def uzmi_zvanicne_promene():
                     pasus
                 )
 
-
                 if procenat is not None:
-
-                    # ----------------------------------
-                    # Zaštita od očigledno pogrešnog
-                    # procenta.
-                    # ----------------------------------
 
                     if abs(procenat) >= 15:
 
@@ -460,16 +403,13 @@ def uzmi_zvanicne_promene():
 
                         continue
 
-
                     pronadjen = procenat
 
                     break
 
-
             promene[kolona] = (
                 pronadjen
             )
-
 
             if pronadjen is None:
 
@@ -486,17 +426,7 @@ def uzmi_zvanicne_promene():
                     f"{pronadjen:+.2f}%"
                 )
 
-
     except Exception as greska:
-
-        # ==================================================
-        # VEOMA VAŽNO
-        #
-        # Ako sajt privremeno ne radi ili se promeni HTML,
-        # ANALIZA NE PADA.
-        #
-        # Jednostavno nastavljamo sa starim CSV obračunom.
-        # ==================================================
 
         print(
             "\n⚠️ Zvanični procenti trenutno "
@@ -511,7 +441,6 @@ def uzmi_zvanicne_promene():
         print(
             "Koristi se CSV obračun kao rezerva."
         )
-
 
     return promene
 
@@ -528,7 +457,6 @@ def napravi_analizu():
         fajl
     )
 
-
     print(
         "\n================"
     )
@@ -541,7 +469,6 @@ def napravi_analizu():
         "================"
     )
 
-
     if len(df) < 2:
 
         return (
@@ -549,11 +476,9 @@ def napravi_analizu():
             "za analizu"
         )
 
-
     poslednja = df.iloc[-1]
 
     prethodna = df.iloc[-2]
-
 
     # ==================================================
     # SIGURNOSNI OPSEZI
@@ -576,7 +501,6 @@ def napravi_analizu():
         )
     }
 
-
     proizvodi = {
         "🌾 Pšenica":
             "psenica",
@@ -587,7 +511,6 @@ def napravi_analizu():
         "🫘 Soja":
             "soja"
     }
-
 
     # ==================================================
     # PROVERA CENA
@@ -601,7 +524,6 @@ def napravi_analizu():
             kolona
         ]
 
-
         if pd.isna(nova):
 
             raise RuntimeError(
@@ -609,16 +531,13 @@ def napravi_analizu():
                 "nova cena nije pronađena."
             )
 
-
         nova = float(
             nova
         )
 
-
         minimum, maksimum = (
             opsezi[kolona]
         )
-
 
         if (
             nova < minimum
@@ -636,7 +555,6 @@ def napravi_analizu():
                 f"Moguća parser greška."
             )
 
-
     # ==================================================
     # UZIMAMO ZVANIČNE PROCENTE
     # ==================================================
@@ -645,11 +563,9 @@ def napravi_analizu():
         uzmi_zvanicne_promene()
     )
 
-
     poruka = (
         "📊 STIPS MARKET ANALIZA\n\n"
     )
-
 
     # ==================================================
     # ANALIZA
@@ -667,14 +583,12 @@ def napravi_analizu():
             kolona
         ]
 
-
         if (
             pd.isna(stara)
             or pd.isna(nova)
         ):
 
             continue
-
 
         stara = float(
             stara
@@ -684,7 +598,6 @@ def napravi_analizu():
             nova
         )
 
-
         if stara <= 0:
 
             raise RuntimeError(
@@ -692,11 +605,8 @@ def napravi_analizu():
                 "prethodna cena nije validna."
             )
 
-
         # ==================================================
         # MATEMATIČKA PROMENA IZ CSV-a
-        #
-        # Ovo i dalje računamo zbog SIGURNOSTI.
         # ==================================================
 
         csv_promena = (
@@ -706,14 +616,8 @@ def napravi_analizu():
             / stara
         ) * 100
 
-
         # ==================================================
         # ZAŠTITA OD PARSER GREŠKE
-        #
-        # OVA PROVERA OSTAJE NA CSV CENAMA.
-        #
-        # Čak i ako zvanični procenat izgleda normalno,
-        # pogrešna cena ne sme proći.
         # ==================================================
 
         if abs(csv_promena) >= 15:
@@ -730,7 +634,6 @@ def napravi_analizu():
                 "nije poslat."
             )
 
-
         # ==================================================
         # KOJI PROCENAT PRIKAZUJEMO?
         # ==================================================
@@ -740,7 +643,6 @@ def napravi_analizu():
                 kolona
             )
         )
-
 
         if zvanicna is not None:
 
@@ -758,12 +660,8 @@ def napravi_analizu():
                 "CSV obračun"
             )
 
-
         # ==================================================
         # DEBUG
-        #
-        # U GitHub logu ćeš videti oba broja.
-        # Telegram ostaje čist.
         # ==================================================
 
         print(
@@ -794,12 +692,10 @@ def napravi_analizu():
                 "nije objavljena/pronađena"
             )
 
-
         print(
             "Za Telegram koristim:",
             izvor_promene
         )
-
 
         # ==================================================
         # SIGNAL
@@ -825,7 +721,6 @@ def napravi_analizu():
                 "🟡 STABILNO"
             )
 
-
         poruka += f"""
 {ime}
 
@@ -837,11 +732,9 @@ Signal:
 
 """
 
-
     print(
         "\n✅ Sigurnosna provera "
         "cena prošla."
     )
-
 
     return poruka
