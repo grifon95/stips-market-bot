@@ -62,9 +62,7 @@ def normalizuj_tekst(tekst):
 
 def broj_procenta(vrednost):
 
-    return float(
-        vrednost.replace(",", ".")
-    )
+    return float(vrednost.replace(",", "."))
 
 
 def podeli_na_recenice(tekst):
@@ -163,12 +161,39 @@ def prepoznaj_proizvod(recenica):
                 podaci["kolona"]
             )
 
-    # Rečenica mora jasno da pripada samo jednoj kulturi.
-
     if len(pogodjeni) == 1:
         return pogodjeni[0]
 
     return None
+
+
+# ==========================================================
+# PROVERA DA LI SE POMINJE DRUGA KULTURA
+# ==========================================================
+
+DRUGE_KULTURE = [
+    "ječam",
+    "jecam",
+    "suncokret",
+    "uljana repica",
+    "repica",
+    "ovas",
+    "raž",
+    "raz",
+    "tritikale",
+    "stočni grašak",
+    "stocni grasak",
+]
+
+
+def pominje_drugu_kulturu(recenica):
+
+    tekst = recenica.lower()
+
+    return any(
+        kultura in tekst
+        for kultura in DRUGE_KULTURE
+    )
 
 
 # ==========================================================
@@ -201,17 +226,6 @@ def izvuci_recenice(soup):
 
 def procenat_iz_teksta(tekst):
 
-    """
-    Čita samo procenat koji je povezan sa promenom cene.
-
-    Prepoznaje:
-    - rast od 0,90%
-    - povećanje od 1,11%
-    - cena viša je za 1,90%
-    - pad od 2,00%
-    - cena niža je za 2,00%
-    """
-
     tekst = normalizuj_tekst(
         tekst
     ).lower()
@@ -231,8 +245,6 @@ def procenat_iz_teksta(tekst):
     if vrednost >= 15:
         return None
 
-    # Pozitivna promena
-
     pozitivne_reci = [
         "rast",
         "porast",
@@ -249,8 +261,6 @@ def procenat_iz_teksta(tekst):
         "povećan",
         "povecan",
     ]
-
-    # Negativna promena
 
     negativne_reci = [
         "pad",
@@ -275,9 +285,6 @@ def procenat_iz_teksta(tekst):
         rec in tekst
         for rec in negativne_reci
     )
-
-    # Ako nema jasnog pokazatelja promene,
-    # ne prihvatamo procenat.
 
     if ima_rast and not ima_pad:
         return abs(vrednost)
@@ -335,46 +342,69 @@ def uzmi_zvanicne_promene():
             link
         )
 
-        # Svaka rečenica se obrađuje zasebno.
-        # Ne koristimo ceo pasus za određivanje kulture.
+        # Pamtimo poslednju prepoznatu kulturu.
+        # Tako naredne rečenice bez naziva kulture
+        # pripadaju prethodno prepoznatoj kulturi.
+
+        aktivna_roba = None
+
+        pronadjeni_procenti = {
+            "psenica": [],
+            "kukuruz": [],
+            "soja": [],
+        }
+
+        for recenica in recenice:
+
+            pripada = prepoznaj_proizvod(
+                recenica
+            )
+
+            if pripada is not None:
+
+                aktivna_roba = pripada
+
+            elif pominje_drugu_kulturu(recenica):
+
+                # Ne prenosimo kontekst na drugu,
+                # nepovezanu kulturu.
+
+                aktivna_roba = None
+
+            if aktivna_roba is None:
+                continue
+
+            procenat = procenat_iz_teksta(
+                recenica
+            )
+
+            if procenat is None:
+                continue
+
+            pronadjeni_procenti[
+                aktivna_roba
+            ].append(
+                (procenat, recenica)
+            )
+
+        # Proveravamo rezultate za svaku kulturu.
 
         for ime, podaci in PROIZVODI.items():
 
             kolona = podaci["kolona"]
 
-            pronadjeni_procenti = []
-
-            for recenica in recenice:
-
-                pripada = prepoznaj_proizvod(
-                    recenica
-                )
-
-                if pripada != kolona:
-                    continue
-
-                procenat = procenat_iz_teksta(
-                    recenica
-                )
-
-                if procenat is None:
-                    continue
-
-                pronadjeni_procenti.append(
-                    (procenat, recenica)
-                )
-
-            # U slučaju više različitih procenata
-            # ne nagađamo koji je ispravan.
+            kandidati = pronadjeni_procenti[
+                kolona
+            ]
 
             jedinstveni = set(
                 round(item[0], 4)
-                for item in pronadjeni_procenti
+                for item in kandidati
             )
 
             if len(jedinstveni) == 1:
 
-                pronadjen = pronadjeni_procenti[0][0]
+                pronadjen = kandidati[0][0]
 
                 promene[kolona] = pronadjen
 
@@ -384,7 +414,7 @@ def uzmi_zvanicne_promene():
 
                 print(
                     "Iz rečenice:",
-                    pronadjeni_procenti[0][1]
+                    kandidati[0][1]
                 )
 
             elif len(jedinstveni) > 1:
@@ -394,7 +424,7 @@ def uzmi_zvanicne_promene():
                     "različitih procenata."
                 )
 
-                for procenat, recenica in pronadjeni_procenti:
+                for procenat, recenica in kandidati:
 
                     print(
                         f"  {procenat:+.2f}% | {recenica}"
